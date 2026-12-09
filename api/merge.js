@@ -7,6 +7,14 @@ const ffmpegInstaller = require('@ffmpeg-installer/ffmpeg');
 
 ffmpeg.setFfmpegPath(ffmpegInstaller.path);
 
+function cleanup(files) {
+    for (const file of files) {
+        try {
+            if (file && fs.existsSync(file)) fs.unlinkSync(file);
+        } catch (_) { }
+    }
+}
+
 module.exports = async (req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
@@ -15,63 +23,85 @@ module.exports = async (req, res) => {
     if (req.method === 'OPTIONS') return res.status(200).end();
     if (req.method !== 'POST') return res.status(405).send('Use POST.');
 
-    const { images, audioUrl, filename, timeOption } = req.body;
+    const { images, audioUrl, filename, timeOption } = req.body || {};
 
-    if (!images || !images.length || !audioUrl) {
+    if (!Array.isArray(images) || images.length === 0 || !audioUrl) {
         return res.status(400).send('Imagens e áudio são obrigatórios.');
     }
 
     const tmpDir = os.tmpdir();
-    const sessionId = Date.now();
+    const sessionId = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const audioPath = path.join(tmpDir, `aud_${sessionId}.mp3`);
     const outputPath = path.join(tmpDir, `out_${sessionId}.mp4`);
     const listPath = path.join(tmpDir, `list_${sessionId}.txt`);
-    const downloadedImages = [];
+    const downloadedImages = new Array(images.length).fill(null);
 
     try {
-        const audPromise = axios({ method: 'GET', url: audioUrl, responseType: 'stream' })
-            .then(res => new Promise((resolve, reject) => {
-                const writer = fs.createWriteStream(audioPath);
-                res.data.pipe(writer);
-                writer.on('finish', resolve);
+        const audPromise = axios({
+            method: 'GET',
+            url: audioUrl,
+            responseType: 'stream',
+            timeout: 30000,
+            headers: {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+                'Referer': 'https://www.tikwm.com/'
+            }
+        }).then((resp) => new Promise((resolve, reject) => {
+            const writer = fs.createWriteStream(audioPath);
+            resp.data.pipe(writer);
+            writer.on('finish', resolve);
+            writer.on('error', reject);
+        }));
+
+        const imgPromises = images.map((rawItem, index) => {
+            const imgUrl = typeof rawItem === 'string' ? rawItem : rawItem?.url;
+            if (!imgUrl) return Promise.resolve();
+
+            const imgPath = path.join(tmpDir, `img_${sessionId}_${index}.jpg`);
+            return axios({
+                method: 'GET',
+                url: imgUrl,
+                responseType: 'stream',
+                timeout: 30000,
+                headers: {
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+                    'Referer': 'https://www.tikwm.com/'
+                }
+            }).then((resp) => new Promise((resolve, reject) => {
+                const writer = fs.createWriteStream(imgPath);
+                resp.data.pipe(writer);
+                writer.on('finish', () => {
+                    downloadedImages[index] = imgPath;
+                    resolve();
+                });
                 writer.on('error', reject);
             }));
-
-        const imgPromises = images.map((imgUrl, index) => {
-            const imgPath = path.join(tmpDir, `img_${sessionId}_${index}.jpg`);
-            return axios({ method: 'GET', url: imgUrl, responseType: 'stream' })
-                .then(res => new Promise((resolve, reject) => {
-                    const writer = fs.createWriteStream(imgPath);
-                    res.data.pipe(writer);
-                    writer.on('finish', () => {
-                        downloadedImages[index] = imgPath;
-                        resolve();
-                    });
-                    writer.on('error', reject);
-                }));
         });
 
         await Promise.all([audPromise, ...imgPromises]);
 
-        const validImages = downloadedImages.filter(p => p !== undefined);
-        if (validImages.length === 0) throw new Error("Falha ao baixar imagens.");
+        const validImages = downloadedImages.filter(Boolean);
+        if (validImages.length === 0) {
+            throw new Error('Falha ao baixar imagens.');
+        }
 
         let timePerImage = 3;
         if (timeOption === 'auto') {
-            timePerImage = (30 / validImages.length).toFixed(2);
-            if (timePerImage < 1) timePerImage = 1;
+            timePerImage = Math.max(1, Number((30 / validImages.length).toFixed(2)));
         } else {
-            timePerImage = parseFloat(timeOption) || 3;
+            const parsed = parseFloat(timeOption);
+            timePerImage = Number.isFinite(parsed) && parsed > 0 ? parsed : 3;
         }
 
         let listContent = '';
         for (const img of validImages) {
-            const safePath = img.replace(/\\/g, '/');
+            const safePath = img.replace(/\\/g, '/').replace(/'/g, "'\\''");
             listContent += `file '${safePath}'\n`;
             listContent += `duration ${timePerImage}\n`;
         }
-        listContent += `file '${validImages[validImages.length - 1].replace(/\\/g, '/')}'\n`;
-        fs.writeFileSync(listPath, listContent);
+        const lastSafePath = validImages[validImages.length - 1].replace(/\\/g, '/').replace(/'/g, "'\\''");
+        listContent += `file '${lastSafePath}'\n`;
+        fs.writeFileSync(listPath, listContent, 'utf8');
 
         await new Promise((resolve, reject) => {
             ffmpeg()
@@ -95,7 +125,9 @@ module.exports = async (req, res) => {
         });
 
         const stat = fs.statSync(outputPath);
-        const safeName = filename ? filename.replace(/[^a-zA-Z0-9._-]/g, '_') : `tiktok_slideshow_${sessionId}.mp4`;
+        const safeName = filename
+            ? filename.replace(/[^a-zA-Z0-9._-]/g, '_')
+            : `tiktok_slideshow_${sessionId}.mp4`;
 
         res.writeHead(200, {
             'Content-Type': 'video/mp4',
@@ -109,16 +141,9 @@ module.exports = async (req, res) => {
         res.on('finish', () => {
             cleanup([audioPath, outputPath, listPath, ...validImages]);
         });
-
     } catch (error) {
-        console.error('Erro na Vercel:', error);
+        console.error('Erro em /api/merge:', error);
         if (!res.headersSent) res.status(500).send('Erro ao processar ficheiros.');
         cleanup([audioPath, outputPath, listPath, ...downloadedImages]);
     }
 };
-
-function cleanup(files) {
-    files.forEach(file => {
-        try { if (file && fs.existsSync(file)) fs.unlinkSync(file); } catch (e) { }
-    });
-}

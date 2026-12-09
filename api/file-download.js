@@ -2,6 +2,7 @@ const axios = require('axios');
 
 module.exports = async (req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
     if (req.method === 'OPTIONS') return res.status(200).end();
 
     let { mediaUrl, type, filename } = req.query;
@@ -18,20 +19,23 @@ module.exports = async (req, res) => {
             responseType: 'arraybuffer',
             timeout: 30000,
             headers: {
-                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-                'Referer': 'https://www.instagram.com/'
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+                'Referer': 'https://www.tikwm.com/'
             }
         });
 
         const buffer = Buffer.from(response.data);
-        let ext = type === 'mp3' ? 'mp3' : (type === 'image' ? 'jpg' : 'mp4');
+        const ext = type === 'mp3' ? 'mp3' : (type === 'image' ? 'jpg' : 'mp4');
         let contentType = type === 'mp3' ? 'audio/mpeg' : (ext === 'jpg' ? 'image/jpeg' : 'video/mp4');
 
-        if (response.headers['content-type'] && !response.headers['content-type'].includes('text')) {
-            contentType = response.headers['content-type'];
+        const incomingType = response.headers['content-type'];
+        if (incomingType && !incomingType.includes('text/html') && !incomingType.includes('application/json')) {
+            contentType = incomingType;
         }
 
-        const safeName = filename ? filename.replace(/[^a-zA-Z0-9._-]/g, '_') : `download_${Date.now()}.${ext}`;
+        const safeName = filename
+            ? filename.replace(/[^a-zA-Z0-9._-]/g, '_')
+            : `download_${Date.now()}.${ext}`;
 
         res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
         res.setHeader('Content-Type', contentType);
@@ -39,6 +43,7 @@ module.exports = async (req, res) => {
 
         return res.end(buffer);
     } catch (err) {
+        console.error('Erro em /api/file-download:', err.message);
         if (!res.headersSent) res.status(502).send('Erro ao obter mídia.');
     }
 };
