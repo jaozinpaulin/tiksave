@@ -14,6 +14,9 @@ const translations = {
         merge_total_opt: (sec) => `${sec}s total`,
         btn_merge: 'Gerar MP4',
         merge_busy: 'Mesclando...',
+        merge_step_fetch: 'Baixando mídia...',
+        merge_step_encode: 'Mesclando áudio e fotos...',
+        merge_step_save: 'Finalizando MP4...',
         merge_fail: 'Falha ao mesclar áudio e fotos.',
         audio_max: (fmt) => `Áudio máx: ${fmt}`,
         merge_hint_total: (fmtFinal, perImg, count, clamped) =>
@@ -39,6 +42,9 @@ const translations = {
         merge_total_opt: (sec) => `${sec}s total`,
         btn_merge: 'Create MP4',
         merge_busy: 'Merging...',
+        merge_step_fetch: 'Fetching media...',
+        merge_step_encode: 'Merging audio and photos...',
+        merge_step_save: 'Finalizing MP4...',
         merge_fail: 'Could not merge audio and photos.',
         audio_max: (fmt) => `Max audio: ${fmt}`,
         merge_hint_total: (fmtFinal, perImg, count, clamped) =>
@@ -153,6 +159,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const mergeTimeSelect = document.getElementById('mergeTimeSelect');
     const btnMerge = document.getElementById('btnMerge');
     const btnMergeTitle = document.getElementById('btnMergeTitle');
+    const mergeProgressBox = document.getElementById('mergeProgressBox');
+    const mergeProgressLabel = document.getElementById('mergeProgressLabel');
+    const mergeProgressPct = document.getElementById('mergeProgressPct');
+    const mergeProgressBar = document.getElementById('mergeProgressBar');
     const carouselItems = document.getElementById('carouselItems');
     const toast = document.getElementById('toastNotification');
 
@@ -182,6 +192,20 @@ document.addEventListener('DOMContentLoaded', () => {
         toast.querySelector('span').textContent = t[key] || key;
         toast.classList.add('show');
         setTimeout(() => toast.classList.remove('show'), 2800);
+    }
+
+    function setMergeProgress(pct, label) {
+        const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+        mergeProgressBox.classList.remove('hidden');
+        mergeProgressBar.style.width = `${clamped}%`;
+        mergeProgressPct.textContent = `${clamped}%`;
+        if (label) mergeProgressLabel.textContent = label;
+    }
+
+    function resetMergeProgress() {
+        mergeProgressBox.classList.add('hidden');
+        mergeProgressBar.style.width = '0%';
+        mergeProgressPct.textContent = '0%';
     }
 
     async function executeDownload(url, filename, type = 'video') {
@@ -220,6 +244,19 @@ document.addEventListener('DOMContentLoaded', () => {
         btnMerge.disabled = true;
         btnMergeTitle.textContent = t.merge_busy;
 
+        let pct = 8;
+        setMergeProgress(pct, t.merge_step_fetch);
+
+        const timer = setInterval(() => {
+            if (pct < 35) {
+                pct += 4;
+                setMergeProgress(pct, t.merge_step_fetch);
+            } else if (pct < 88) {
+                pct += 2;
+                setMergeProgress(pct, t.merge_step_encode);
+            }
+        }, 650);
+
         try {
             const resp = await fetch('/api/merge', {
                 method: 'POST',
@@ -233,12 +270,17 @@ document.addEventListener('DOMContentLoaded', () => {
                 })
             });
 
+            clearInterval(timer);
+
             if (!resp.ok) {
                 const errData = await resp.json().catch(() => ({}));
                 throw new Error(errData.error || t.merge_fail);
             }
 
+            setMergeProgress(96, t.merge_step_save);
             const blob = await resp.blob();
+            setMergeProgress(100, t.merge_step_save);
+
             const blobUrl = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = blobUrl;
@@ -248,10 +290,13 @@ document.addEventListener('DOMContentLoaded', () => {
             setTimeout(() => {
                 a.remove();
                 URL.revokeObjectURL(blobUrl);
+                resetMergeProgress();
             }, 2500);
 
             showToast('toast_started');
         } catch (err) {
+            clearInterval(timer);
+            resetMergeProgress();
             alert(err.message || t.merge_fail);
         } finally {
             btnMerge.disabled = false;
@@ -282,6 +327,7 @@ document.addEventListener('DOMContentLoaded', () => {
         resultSection.classList.add('hidden');
         audioDurationBadge.classList.add('hidden');
         mergePanel.classList.add('hidden');
+        resetMergeProgress();
         loadingState.classList.remove('hidden');
         submitBtn.disabled = true;
 
