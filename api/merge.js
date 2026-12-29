@@ -46,12 +46,11 @@ async function downloadBuffer(url, timeout = 30000) {
     return buf;
 }
 
-function probeAudioDuration(audioPath) {
+function probeMedia(filePath) {
     return new Promise((resolve) => {
-        ffmpeg.ffprobe(audioPath, (err, metadata) => {
-            if (err) return resolve(null);
-            const dur = Number(metadata?.format?.duration);
-            resolve(Number.isFinite(dur) && dur > 0 ? dur : null);
+        ffmpeg.ffprobe(filePath, (err, metadata) => {
+            if (err || !metadata) return resolve(null);
+            resolve(metadata);
         });
     });
 }
@@ -74,15 +73,26 @@ module.exports = async (req, res) => {
     const limitedImages = images.slice(0, 20);
     const tmpDir = os.tmpdir();
     const sessionId = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    const audioPath = path.join(tmpDir, `aud_${sessionId}.mp3`);
+    const audioPath = path.join(tmpDir, `aud_${sessionId}.bin`);
     const outputPath = path.join(tmpDir, `out_${sessionId}.mp4`);
-    const listPath = path.join(tmpDir, `list_${sessionId}.txt`);
     const rawImages = [];
     const normImages = [];
 
     try {
         const audioBuf = await downloadBuffer(resolvedAudioUrl, 35000);
         fs.writeFileSync(audioPath, audioBuf);
+
+        const audioMeta = await probeMedia(audioPath);
+        if (audioMeta) {
+            const hasAudio = Array.isArray(audioMeta.streams)
+                && audioMeta.streams.some((s) => s.codec_type === 'audio');
+            if (!hasAudio) {
+                cleanup([audioPath]);
+                return res.status(422).json({
+                    error: 'O áudio baixado não possui faixa válida para mesclar.'
+                });
+            }
+        }
 
         const imgResults = await Promise.allSettled(
             limitedImages.map(async (rawItem, idx) => {
@@ -102,6 +112,7 @@ module.exports = async (req, res) => {
             .sort((a, b) => a.idx - b.idx);
 
         if (downloaded.length === 0) {
+            cleanup([audioPath, ...rawImages]);
             return res.status(502).json({ error: 'Falha ao baixar as imagens do carrossel.' });
         }
 
@@ -124,13 +135,15 @@ module.exports = async (req, res) => {
         }
 
         if (normImages.length === 0) {
+            cleanup([audioPath, ...rawImages]);
             return res.status(422).json({ error: 'Nenhuma imagem pôde ser decodificada para vídeo.' });
         }
 
-        const probedDuration = await probeAudioDuration(audioPath);
+        const probedDuration = Number(audioMeta?.format?.duration);
         const fallbackHint = Number(audioDurationHint);
-        const totalAudioSec =
-            probedDuration || (Number.isFinite(fallbackHint) && fallbackHint > 0 ? fallbackHint : 30);
+        const totalAudioSec = (Number.isFinite(probedDuration) && probedDuration > 0)
+            ? probedDuration
+            : (Number.isFinite(fallbackHint) && fallbackHint > 0 ? fallbackHint : 30);
 
         let targetDuration = totalAudioSec;
         if (timeOption !== 'audio_max' && timeOption !== 'auto') {
@@ -140,41 +153,53 @@ module.exports = async (req, res) => {
             }
         }
 
-        const timePerImage = Math.max(
-            0.5,
-            Number((targetDuration / normImages.length).toFixed(2))
-        );
-
-        let listContent = '';
-        for (const img of normImages) {
-            const safePath = img.replace(/\\/g, '/').replace(/'/g, "'\\''");
-            listContent += `file '${safePath}'\n`;
-            listContent += `duration ${timePerImage}\n`;
-        }
-        const lastSafe = normImages[normImages.length - 1].replace(/\\/g, '/').replace(/'/g, "'\\''");
-        listContent += `file '${lastSafe}'\n`;
-        fs.writeFileSync(listPath, listContent, 'utf8');
+        const timePerImage = Math.max(0.5, targetDuration / normImages.length);
+        const fps = 24;
 
         await new Promise((resolve, reject) => {
-            ffmpeg()
-                .input(listPath)
-                .inputOptions(['-f concat', '-safe 0'])
-                .input(audioPath)
-                .outputOptions([
-                    '-c:v libx264',
-                    '-preset ultrafast',
-                    '-tune stillimage',
-                    '-crf 27',
-                    '-pix_fmt yuv420p',
-                    '-c:a aac',
-                    '-b:a 128k',
-                    '-ar 44100',
-                    '-ac 2',
-                    '-movflags +faststart',
-                    '-t',
-                    String(targetDuration.toFixed(2)),
-                    '-shortest'
-                ])
+            const cmd = ffmpeg();
+
+            for (const img of normImages) {
+                cmd.input(img).inputOptions(['-loop 1', '-t', timePerImage.toFixed(3)]);
+            }
+            cmd.input(audioPath);
+
+            const filterParts = [];
+            const concatInputs = [];
+
+            normImages.forEach((_, i) => {
+                filterParts.push(
+                    `[${i}:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps=${fps},format=yuv420p[v${i}]`
+                );
+                concatInputs.push(`[v${i}]`);
+            });
+
+            const audioIdx = normImages.length;
+            filterParts.push(
+                `${concatInputs.join('')}concat=n=${normImages.length}:v=1:a=0[vout]`
+            );
+
+            const outputOpts = [
+                '-map', '[vout]',
+                '-map', `${audioIdx}:a:0`,
+                '-c:v', 'libx264',
+                '-preset', 'ultrafast',
+                '-crf', '27',
+                '-pix_fmt', 'yuv420p',
+                '-c:a', 'aac',
+                '-b:a', '128k',
+                '-ar', '44100',
+                '-ac', '2',
+                '-movflags', '+faststart',
+                '-shortest'
+            ];
+
+            if (targetDuration < totalAudioSec - 0.1) {
+                outputOpts.push('-t', targetDuration.toFixed(2));
+            }
+
+            cmd.complexFilter(filterParts)
+                .outputOptions(outputOpts)
                 .save(outputPath)
                 .on('end', resolve)
                 .on('error', reject);
@@ -197,11 +222,11 @@ module.exports = async (req, res) => {
         stream.pipe(res);
 
         res.on('finish', () => {
-            cleanup([audioPath, outputPath, listPath, ...rawImages, ...normImages]);
+            cleanup([audioPath, outputPath, ...rawImages, ...normImages]);
         });
     } catch (error) {
         console.error('Erro em /api/merge:', error.message);
-        cleanup([audioPath, outputPath, listPath, ...rawImages, ...normImages]);
+        cleanup([audioPath, outputPath, ...rawImages, ...normImages]);
         if (!res.headersSent) {
             res.status(500).json({
                 error: 'Não foi possível mesclar o áudio com as fotos.'
