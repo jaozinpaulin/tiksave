@@ -18,6 +18,7 @@ module.exports = async (req, res) => {
             url: mediaUrl,
             responseType: 'arraybuffer',
             timeout: 30000,
+            maxRedirects: 5,
             headers: {
                 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
                 'Referer': 'https://www.tikwm.com/'
@@ -25,12 +26,14 @@ module.exports = async (req, res) => {
         });
 
         const buffer = Buffer.from(response.data);
+        if (!buffer.length) return res.status(502).send('Arquivo vazio.');
+
         const ext = type === 'mp3' ? 'mp3' : (type === 'image' ? 'jpg' : 'mp4');
         let contentType = type === 'mp3' ? 'audio/mpeg' : (ext === 'jpg' ? 'image/jpeg' : 'video/mp4');
 
-        const incomingType = response.headers['content-type'];
+        const incomingType = (response.headers['content-type'] || '').toLowerCase();
         if (incomingType && !incomingType.includes('text/html') && !incomingType.includes('application/json')) {
-            contentType = incomingType;
+            contentType = response.headers['content-type'];
         }
 
         const safeName = filename
@@ -40,6 +43,7 @@ module.exports = async (req, res) => {
         res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
         res.setHeader('Content-Type', contentType);
         res.setHeader('Content-Length', buffer.length);
+        res.setHeader('Cache-Control', 'no-store');
 
         return res.end(buffer);
     } catch (err) {
