@@ -4,8 +4,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>TikDownload · Baixar Vídeos do TikTok Sem Marca d'Água e MP3</title>
-    <meta name="theme-color" content="#131315">
+    <title>TikDownload · TikTok sem marca d'água & MP3</title>
+    <meta name="theme-color" content="#0f1012">
     <link rel="icon" type="image/webp" href="logoTD.webp">
     <link rel="stylesheet"
         href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
@@ -17,47 +17,45 @@
     <div class="app-container">
         <header class="navbar">
             <a href="/" class="brand">
-                <div class="brand-icon">
-                    <img src="./logoTD.webp" alt="TikDownload" class="brand-img" width="38" height="38"
-                        style="filter: none;">
-                </div>
+                <img src="./logoTD.webp" alt="TikDownload" class="brand-img" width="32" height="32">
                 <span class="brand-title">TikDownload</span>
             </a>
 
             <div class="lang-wrapper">
-                <button class="lang-button" id="langDropdownBtn" aria-label="Mudar idioma">
+                <button type="button" class="lang-button" id="langDropdownBtn" aria-label="Mudar idioma">
                     <i class="ph ph-globe"></i>
-                    <span id="currentLangLabel">Português</span>
+                    <span id="currentLangLabel">PT-BR</span>
                     <i class="ph ph-caret-down"></i>
                 </button>
                 <div class="lang-menu hidden" id="langDropdownMenu">
-                    <button class="lang-item" data-lang="pt">🇧🇷 Português</button>
-                    <button class="lang-item" data-lang="en">🇺🇸 English</button>
+                    <button type="button" class="lang-item" data-lang="pt">PT-BR · Português</button>
+                    <button type="button" class="lang-item" data-lang="en">EN · English</button>
                 </div>
             </div>
         </header>
 
         <main class="content-flow">
             <section class="hero-block">
-                <h1 data-i18n="hero_title">Baixar vídeos do TikTok</h1>
-                <p data-i18n="hero_subtitle">Sem marca d'água, em alta qualidade e direto no seu aparelho.</p>
+                <h1 data-i18n="hero_title">TikTok sem marca d'água</h1>
+                <p data-i18n="hero_subtitle">Vídeo, MP3 e slides em um clique.</p>
             </section>
 
             <section class="input-card">
                 <form id="downloadForm" class="input-form" autocomplete="off">
                     <div class="field-box">
                         <i class="ph ph-link field-icon"></i>
-                        <input type="url" id="tiktokUrl" placeholder="Cole o link do TikTok aqui..."
+                        <input type="url" id="tiktokUrl" placeholder="Cole o link do TikTok..."
                             data-i18n-placeholder="input_placeholder" required spellcheck="false" autofocus>
-                        <button type="button" class="btn-clear hidden" id="clearBtn" title="Limpar"><i
-                                class="ph ph-x"></i></button>
+                        <button type="button" class="btn-clear hidden" id="clearBtn" title="Limpar">
+                            <i class="ph ph-x"></i>
+                        </button>
                         <button type="button" class="btn-paste" id="pasteBtn">
                             <i class="ph ph-clipboard-text"></i>
                             <span data-i18n="btn_paste">Colar</span>
                         </button>
                     </div>
                     <button type="submit" class="btn-primary-action" id="submitBtn">
-                        <span data-i18n="btn_download">Baixar</span>
+                        <span data-i18n="btn_download">Buscar</span>
                         <i class="ph ph-arrow-right"></i>
                     </button>
                 </form>
@@ -66,96 +64,89 @@
             <div id="loading" class="status-box hidden">
                 <div class="spinner"></div>
                 <div class="status-text">
-                    <strong data-i18n="loading_title">Processando publicação</strong>
-                    <span data-i18n="loading_desc">Buscando link direto sem marca d'água...</span>
+                    <strong data-i18n="loading_title">Extraindo mídia...</strong>
                 </div>
             </div>
 
             <div id="errorMessage" class="status-box error hidden">
                 <i class="ph ph-warning-circle error-icon"></i>
                 <div class="status-text">
-                    <strong data-i18n="error_title">Falha ao extrair</strong>
-                    <span data-i18n="error_desc">Não foi possível processar este link. Verifique se o conteúdo é
-                        público.</span>
+                    <strong data-i18n="error_title">Link indisponível ou privado.</strong>
                 </div>
             </div>
 
             <section id="result" class="result-box hidden">
-                <div class="result-cover-box">
-                    <img id="videoCover" src="" alt="Capa da publicação" loading="lazy">
-                    <video id="videoPlayer" class="hidden" controls playsinline></video>
-                </div>
-                <div class="result-info">
-                    <div class="author-tag">
-                        <i class="ph ph-user"></i>
-                        <span id="authorName">@tiktok</span>
+                <div class="result-header">
+                    <div class="result-cover-box">
+                        <img id="videoCover" src="" alt="Capa" loading="lazy">
+                        <video id="videoPlayer" class="hidden" controls playsinline></video>
                     </div>
-                    <h2 id="videoTitle" class="video-desc">Título da Publicação</h2>
 
-                    <div class="download-actions">
-                        <button id="btnMp4" class="dl-button primary">
-                            <i class="ph ph-download-simple"></i>
-                            <div class="dl-button-text">
-                                <strong data-i18n="btn_mp4_title">Vídeo Sem Marca d'Água</strong>
-                                <small data-i18n="btn_mp4_desc">Formato MP4 em Alta Resolução</small>
-                            </div>
-                        </button>
-
-                        <button id="btnMp3" class="dl-button secondary">
-                            <i class="ph ph-music-note"></i>
-                            <div class="dl-button-text">
-                                <strong data-i18n="btn_mp3_title">Áudio MP3</strong>
-                                <small data-i18n="btn_mp3_desc">Faixa de áudio original</small>
-                            </div>
-                        </button>
-
-                        <div id="mergeOptions" class="merge-options-box hidden">
-                            <label for="mergeTimeSelect" data-i18n="merge_time_label">Tempo de duração por foto:</label>
-                            <div class="custom-select-wrapper">
-                                <select id="mergeTimeSelect" class="custom-select">
-                                    <option value="auto" data-i18n="merge_time_auto">Sincronizar com o áudio completo
-                                    </option>
-                                    <option value="3">3 segundos</option>
-                                    <option value="5">5 segundos</option>
-                                    <option value="10">10 segundos</option>
-                                    <option value="15">15 segundos</option>
-                                    <option value="20">20 segundos</option>
-                                    <option value="30">30 segundos</option>
-                                </select>
-                                <i class="ph ph-caret-down custom-select-arrow"></i>
-                            </div>
+                    <div class="result-info">
+                        <div class="meta-row">
+                            <span class="author-tag">
+                                <i class="ph ph-user"></i>
+                                <span id="authorName">@tiktok</span>
+                            </span>
+                            <span id="audioDurationBadge" class="audio-pill hidden">
+                                <i class="ph ph-waveform"></i>
+                                <span id="audioDurationText">0:00</span>
+                            </span>
                         </div>
 
-                        <button id="btnMerge" class="dl-button primary hidden"
-                            style="border-color: rgba(56, 189, 248, 0.3); background-color: rgba(56, 189, 248, 0.08);">
-                            <i class="ph ph-video" style="color: var(--accent-blue);"></i>
-                            <div class="dl-button-text">
-                                <strong id="btnMergeTitle">Gerar Videoclipe</strong>
-                                <small data-i18n="btn_merge_desc">Slideshow sincronizado (MP4)</small>
-                            </div>
-                        </button>
-                    </div>
+                        <h2 id="videoTitle" class="video-desc"></h2>
 
-                    <div id="carouselItems" class="carousel-list"></div>
+                        <div class="download-actions">
+                            <button type="button" id="btnMp4" class="dl-button primary">
+                                <i class="ph ph-download-simple"></i>
+                                <span data-i18n="btn_mp4">Baixar MP4</span>
+                            </button>
+
+                            <button type="button" id="btnMp3" class="dl-button">
+                                <i class="ph ph-music-note"></i>
+                                <span data-i18n="btn_mp3">Baixar MP3</span>
+                            </button>
+                        </div>
+
+                        <div id="mergePanel" class="merge-panel hidden">
+                            <div class="merge-top">
+                                <span id="mergeAudioHint" class="merge-hint"></span>
+                                <div class="custom-select-wrapper">
+                                    <select id="mergeTimeSelect" class="custom-select">
+                                        <option value="audio_max" selected data-i18n="merge_audio_max">Áudio completo
+                                        </option>
+                                        <option value="5" data-total-sec="5">5s total</option>
+                                        <option value="10" data-total-sec="10">10s total</option>
+                                        <option value="15" data-total-sec="15">15s total</option>
+                                        <option value="30" data-total-sec="30">30s total</option>
+                                    </select>
+                                    <i class="ph ph-caret-down custom-select-arrow"></i>
+                                </div>
+                            </div>
+
+                            <button type="button" id="btnMerge" class="dl-button accent">
+                                <i class="ph ph-video"></i>
+                                <span id="btnMergeTitle">Gerar MP4</span>
+                            </button>
+                        </div>
+                    </div>
                 </div>
+
+                <div id="carouselItems" class="carousel-list"></div>
             </section>
         </main>
 
         <footer class="footer-bar">
-            <p>
-                © 2026 <strong>TikDownload</strong> ·
-                <a href="https://github.com/jaozinpaulin" target="_blank" rel="noopener noreferrer"
-                    class="footer-github">
-                    <i class="ph ph-github-logo"></i>
-                    <span>jaozinpaulin</span>
-                </a>
-            </p>
+            <span>TikDownload</span> ·
+            <a href="https://github.com/jaozinpaulin" target="_blank" rel="noopener noreferrer" class="footer-github">
+                <i class="ph ph-github-logo"></i>jaozinpaulin
+            </a>
         </footer>
     </div>
 
     <div id="toastNotification" class="toast-box">
         <i class="ph ph-check-circle"></i>
-        <span data-i18n="toast_started">Download iniciado com sucesso!</span>
+        <span data-i18n="toast_started">Download iniciado</span>
     </div>
 
     <script src="script.js"></script>
